@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>时间进度组件</title>
+<style>
+  :root {
+    --pink: #ff3d8b;
+    --pink-light: #ff7eb6;
+    --track: #f6dce9;
+    --bg1: #fff7fc;
+    --bg2: #ffe7f3;
+    --shadow: rgba(255, 61, 139, 0.14);
+    --font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    /* 内部尺寸恒定为 16px 设计基准；字号档位与屏幕适配统一由 .card 的 zoom 承担，
+       保证整体等比缩放，避免出现“调字号却一比一”或反向缩放 */
+    --base-size: 16px;
+    --font-weight: 500;
+    --line-height: 1.5;
+    --label-width: 48px;
+    --card-bg: #fff;
+  }
+  * { box-sizing: border-box; }
+  /* 嵌入适配：body 不再是整页容器，透明背景、无整页留白 */
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    background: transparent;
+    font-family: var(--font-family);
+    line-height: var(--line-height);
+  }
+  body {
+    box-sizing: border-box;
+    /* 随字号伸缩，留出齿轮与周标签的外溢空间（16px 基准时为 28px） */
+    padding: 0 calc(var(--base-size) * 1.75);
+  }
+  .card {
+    position: relative;
+    /* 填满容器：任何窗口宽度下都不横向溢出；字号变化体现在内部所有尺寸上 */
+    width: 100%;
+    max-width: none;
+    background: var(--card-bg, #fff);
+    border-radius: calc(var(--base-size) * 1.125);
+    box-shadow: 0 12px 32px var(--shadow);
+    /* 内边距随字号等比缩放，默认 16px 时等于 5px 34px 18px */
+    padding: calc(var(--base-size) * 0.3125) calc(var(--base-size) * 2.125) calc(var(--base-size) * 1.125);
+    margin: 0 auto;     /* 缩放后正好占满内容区，无两侧空白 */
+    zoom: 1;
+  }
+  /* 顶部同一行：齿轮 / 时间 / 周标签；定位与尺寸均随字号等比缩放 */
+  .top-row {
+    position: relative;
+  }
+  .gear-btn {
+    position: absolute;
+    top: calc(var(--base-size) * 0.625);
+    left: calc(var(--base-size) * -0.9375);
+    width: calc(var(--base-size) * 1.875);
+    height: calc(var(--base-size) * 1.875);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    border-radius: calc(var(--base-size) * 0.5);
+    cursor: pointer;
+    padding: 0;
+    color: #b9b9bf;
+    transition: color 0.2s ease, background 0.2s ease, transform 0.3s ease;
+  }
+  .gear-btn:hover { color: #8d8d95; background: #f5f5f7; transform: rotate(25deg); }
+  .gear-btn svg { width: calc(var(--base-size) * 1.1875); height: calc(var(--base-size) * 1.1875); display: block; }
+  .badge {
+    position: absolute;
+    top: calc(var(--base-size) * 0.6875);
+    right: calc(var(--base-size) * -1.4375);
+    background: var(--pink);
+    color: #fff;
+    font-size: calc(var(--base-size) * 1.0625);
+    font-weight: 600;
+    padding: calc(var(--base-size) * 0.4375) calc(var(--base-size) * 0.875);
+    border-radius: calc(var(--base-size) * 0.625);
+    line-height: 1.15;
+    white-space: nowrap;
+    user-select: none;
+  }
+  .time {
+    text-align: center;
+    font-size: calc(var(--base-size) * 3.4);
+    font-weight: var(--font-weight);
+    letter-spacing: calc(var(--base-size) * 0.125);
+    background: linear-gradient(90deg, var(--pink), var(--pink-light));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    margin: 0;
+    white-space: nowrap;
+  }
+  .date-line {
+    text-align: center;
+    color: #9a9aa2;
+    font-size: calc(var(--base-size) * 0.875);
+    font-weight: var(--font-weight);
+    margin: calc(var(--base-size) * 0.0625) 0 calc(var(--base-size) * 0.5);
+    letter-spacing: calc(var(--base-size) * 0.025);
+  }
+  .prompt {
+    display: none;
+    text-align: center;
+    padding: calc(var(--base-size) * 1.625) calc(var(--base-size) * 0.625) calc(var(--base-size) * 1.375);
+    color: var(--pink);
+    font-size: calc(var(--base-size) * 1.15);
+    font-weight: var(--font-weight);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--base-size) * 0.75);
+    margin: calc(var(--base-size) * 0.5) 0;
+  }
+  .label {
+    width: var(--label-width);
+    flex: none;
+    font-size: var(--base-size);
+    font-weight: var(--font-weight);
+    color: #555;
+    white-space: nowrap;
+  }
+  .track {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: calc(var(--base-size) * 1.0625);
+    background: var(--track);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .fill {
+    position: relative;
+    height: 100%;
+    background: linear-gradient(90deg, var(--pink), var(--pink-light));
+    border-radius: 999px;
+    transition: width 0.4s ease;
+  }
+  .pct {
+    position: absolute;
+    right: calc(var(--base-size) * 0.4375);
+    top: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    font-size: calc(var(--base-size) * 0.75);
+    font-weight: 600;
+    color: #fff;
+  }
+  .count {
+    width: calc(var(--base-size) * 4.625);
+    flex: none;
+    text-align: right;
+    font-size: calc(var(--base-size) * 0.875);
+    font-weight: var(--font-weight);
+    color: #666;
+    white-space: nowrap;
+  }
+  .quote {
+    margin-top: calc(var(--base-size) * 0.875);
+    padding-top: calc(var(--base-size) * 0.6875);
+    border-top: 1px solid var(--track);
+    text-align: center;
+    color: var(--pink);
+    font-size: calc(var(--base-size) * 0.9375);
+    font-weight: var(--font-weight);
+    font-style: italic;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* ---------- 设置弹窗 ---------- */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 20, 26, 0.28);
+    display: none;
+    z-index: 20;
+  }
+  .overlay.open { display: block; }
+  .panel {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(0.96);
+    width: 336px;
+    max-width: calc(100vw - 28px);
+    max-height: calc(100vh - 28px);
+    overflow-y: auto;
+    background: #fff;
+    border-radius: 14px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.2);
+    padding: 15px 16px 14px;
+    display: none;
+    z-index: 21;
+    font-size: 13px;
+    color: #333;
+    transition: transform 0.18s ease, opacity 0.18s ease;
+    opacity: 0;
+  }
+  .panel.open { display: block; opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .panel-title { font-size: 15px; font-weight: 700; }
+  .close-btn {
+    width: 24px; height: 24px;
+    border: none; background: #f2f2f5; border-radius: 6px;
+    cursor: pointer; color: #888; font-size: 15px; line-height: 24px;
+  }
+  .close-btn:hover { background: #e8e8ed; color: #555; }
+  .field {
+    display: grid;
+    grid-template-columns: 76px 1fr;
+    align-items: center;
+    gap: 8px;
+    margin: 9px 0;
+  }
+  .field > label { color: #666; font-size: 12.5px; }
+  .field select, .field textarea {
+    width: 100%;
+    border: 1px solid #e2e2e8;
+    border-radius: 6px;
+    background: #fff;
+    padding: 0 7px;
+    font-size: 12.5px;
+    color: #333;
+    outline: none;
+    font-family: inherit;
+  }
+  .field select { height: 28px; }
+  .field textarea { height: 48px; padding: 6px 7px; resize: vertical; line-height: 1.4; }
+  .field select:focus, .field textarea:focus { border-color: var(--pink); }
+  .chk {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 12.5px; color: #444; cursor: pointer;
+  }
+  .chk input { accent-color: var(--pink); cursor: pointer; }
+  .range-wrap { display: flex; align-items: center; gap: 6px; }
+  .range-wrap input[type="range"] { flex: 1; accent-color: var(--pink); }
+  .range-val { width: 34px; text-align: right; color: #888; font-size: 12px; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .swatch {
+    width: 17px; height: 17px; border-radius: 50%;
+    border: 2px solid #fff; box-shadow: 0 0 0 1px #e0e0e6;
+    cursor: pointer; padding: 0;
+  }
+  .swatch.active { box-shadow: 0 0 0 2px #333; }
+  .color-input {
+    width: 26px; height: 24px; border: 1px solid #e2e2e8;
+    border-radius: 6px; padding: 1px; background: #fff; cursor: pointer;
+  }
+  .panel-foot {
+    display: flex; gap: 8px; margin-top: 13px;
+    padding-top: 12px; border-top: 1px solid #eee;
+  }
+  .btn {
+    flex: 1; height: 30px; border-radius: 7px; cursor: pointer;
+    font-size: 12.5px; border: 1px solid #e2e2e8; background: #fff; color: #555;
+  }
+  .btn:hover { background: #f7f7f9; }
+  .btn-primary { background: var(--pink); border-color: var(--pink); color: #fff; }
+  .btn-primary:hover { filter: brightness(1.05); }
+
+  /* ---------- 右键菜单 ---------- */
+  .ctx-menu {
+    position: fixed;
+    display: none;
+    min-width: 150px;
+    background: #fff;
+    border: 1px solid #ececf0;
+    border-radius: 9px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.16);
+    padding: 5px;
+    z-index: 30;
+    font-size: 12.5px;
+  }
+  .ctx-menu.open { display: block; }
+  .ctx-item {
+    padding: 11px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    color: #3a3a3a;
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    font-size: 13.5px;
+  }
+  .ctx-item:hover { background: #f4f4f7; }
+  .ctx-check { color: var(--pink); font-weight: 700; }
+
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="top-row">
+    <button class="gear-btn" id="gearBtn" aria-label="设置" title="设置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3.1"></circle>
+        <path d="M19.4 15a1.6 1.6 0 0 0 .32 1.77l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.6 1.6 0 0 0-1.77-.32 1.6 1.6 0 0 0-1 1.47V21a2 2 0 1 1-4 0v-.09a1.6 1.6 0 0 0-1-1.47 1.6 1.6 0 0 0-1.77.32l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.6 1.6 0 0 0 4.6 15a1.6 1.6 0 0 0-1.47-1H3a2 2 0 1 1 0-4h.09a1.6 1.6 0 0 0 1.47-1 1.6 1.6 0 0 0-.32-1.77l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.6 1.6 0 0 0 9 4.6a1.6 1.6 0 0 0 1-1.47V3a2 2 0 1 1 4 0v.09a1.6 1.6 0 0 0 1 1.47 1.6 1.6 0 0 0 1.77-.32l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.6 1.6 0 0 0 19.4 9v.09a1.6 1.6 0 0 0 1.47 1H21a2 2 0 1 1 0 4h-.09a1.6 1.6 0 0 0-1.51 1z"></path>
+      </svg>
+    </button>
+    <div class="time" id="time">00:00:00</div>
+    <div class="badge" id="badge">第--周 · --</div>
+    </div>
+    <div class="date-line" id="dateLine">December 13, 2026</div>
+    <div class="prompt" id="prompt"></div>
+    <div id="rows">
+      <div class="row">
+        <div class="label" id="labYear">今年已过去</div>
+        <div class="track"><div class="fill" id="fillYear"><span class="pct" id="pctYear"></span></div></div>
+        <div class="count" id="cntYear"></div>
+      </div>
+      <div class="row">
+        <div class="label" id="labMonth">本月已过去</div>
+        <div class="track"><div class="fill" id="fillMonth"><span class="pct" id="pctMonth"></span></div></div>
+        <div class="count" id="cntMonth"></div>
+      </div>
+      <div class="row">
+        <div class="label" id="labWeek">本周已过去</div>
+        <div class="track"><div class="fill" id="fillWeek"><span class="pct" id="pctWeek"></span></div></div>
+        <div class="count" id="cntWeek"></div>
+      </div>
+    </div>
+    <div class="quote" id="quote">“决定不做什么”和“决定做什么”同样重要</div>
+  </div>
+
+  <div class="overlay" id="overlay"></div>
+  <div class="panel" id="panel" role="dialog" aria-label="组件设置">
+    <div class="panel-head">
+      <span class="panel-title">组件设置</span>
+      <button class="close-btn" id="closeBtn" aria-label="关闭">×</button>
+    </div>
+
+    <div class="field">
+      <label for="yearSel">年份</label>
+      <select id="yearSel"></select>
+    </div>
+
+    <div class="field">
+      <label>主题颜色</label>
+      <div class="swatches" id="swatches"></div>
+    </div>
+
+    <div class="field">
+      <label>背景颜色</label>
+      <label class="chk"><input type="checkbox" id="bgEnabledChk"> 添加背景颜色</label>
+    </div>
+
+    <div class="field" id="bgColorField">
+      <label for="bgCustomColor">背景色</label>
+      <div class="swatches" id="bgSwatches"></div>
+    </div>
+
+    <div class="field" id="bgAlphaField">
+      <label for="bgAlphaRange">透明度</label>
+      <div class="range-wrap">
+        <input type="range" id="bgAlphaRange" min="0" max="100" step="1" value="100">
+        <span class="range-val" id="bgAlphaVal">100%</span>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="fontSel">字体类型</label>
+      <select id="fontSel"></select>
+    </div>
+
+    <div class="field">
+      <label for="sizeRange">字号</label>
+      <div class="range-wrap">
+        <input type="range" id="sizeRange" min="12" max="22" step="1" value="16">
+        <span class="range-val" id="sizeVal">16</span>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="weightSel">字重</label>
+      <select id="weightSel">
+        <option value="300">300 细</option>
+        <option value="400">400 常规</option>
+        <option value="500">500 中等</option>
+        <option value="600">600 半粗</option>
+        <option value="700">700 粗</option>
+        <option value="800">800 特粗</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="lhRange">行距</label>
+      <div class="range-wrap">
+        <input type="range" id="lhRange" min="1.1" max="2" step="0.1" value="1.5">
+        <span class="range-val" id="lhVal">1.5</span>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>进度文案</label>
+      <label class="chk"><input type="checkbox" id="suffixChk" checked> 显示"已过去"后缀</label>
+    </div>
+
+    <div class="field">
+      <label>底部文案</label>
+      <label class="chk"><input type="checkbox" id="customChk"> 启用自定义文案</label>
+    </div>
+
+    <div class="field">
+      <label for="customText">自定义内容</label>
+      <textarea id="customText" placeholder="支持普通文本和 emoji，例如：✨ 今天也要加油"></textarea>
+    </div>
+
+    <div class="panel-foot">
+      <button class="btn" id="resetBtn">恢复默认</button>
+      <button class="btn btn-primary" id="doneBtn">完成</button>
+    </div>
+  </div>
+
+  <div class="ctx-menu" id="ctxMenu">
+    <div class="ctx-item" id="ctxHide">隐藏设置按钮 <span class="ctx-check" id="ctxHideCheck"></span></div>
+    <div class="ctx-item" id="ctxShow">显示设置按钮 <span class="ctx-check" id="ctxShowCheck"></span></div>
+  </div>
+
+<script>
+  /* ---------------- 配置 ---------------- */
+  const FONTS = [
+    { label: '系统默认', value: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif' },
+    { label: '圆体',     value: '"Arial Rounded MT Bold", "SFNS Rounded", "PingFang SC", sans-serif' },
+    { label: '衬线',     value: 'Georgia, "Songti SC", "Times New Roman", serif' },
+    { label: '无衬线',   value: '"Helvetica Neue", Arial, sans-serif' },
+    { label: '等宽',     value: '"SF Mono", Menlo, Consolas, monospace' }
+  ];
+  const COLORS = ['#ff3d8b', '#4361ee', '#06b6d4', '#10b981', '#f97316', '#8b5cf6', '#ef4444', '#64748b'];
+  const DEFAULT_QUOTE = '“决定不做什么”和“决定做什么”同样重要';
+  const DEFAULTS = {
+    year: 2026, color: '#ff3d8b', font: 0, size: 16, weight: 500, line: 1.5,
+    suffix: true, customEnabled: false, customText: '', gearVisible: true,
+    bgEnabled: false, bgColor: '#ff3d8b', bgAlpha: 100
+  };
+  const KEY = 'progress-widget-settings-v1';
+
+  function loadState() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY) || '{}');
+      return Object.assign({}, DEFAULTS, s);
+    } catch (e) { return Object.assign({}, DEFAULTS); }
+  }
+  function saveState() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
+  let state = loadState();
+
+  /* ---------------- 颜色工具 ---------------- */
+  function shade(hex, pct) {
+    let c = hex.replace('#', '');
+    if (c.length === 3) c = c.split('').map(function (x) { return x + x; }).join('');
+    let r = parseInt(c.slice(0, 2), 16), g = parseInt(c.slice(2, 4), 16), b = parseInt(c.slice(4, 6), 16);
+    const mix = function (v) { return pct >= 0 ? Math.round(v + (255 - v) * pct) : Math.round(v * (1 + pct)); };
+    return 'rgb(' + mix(r) + ',' + mix(g) + ',' + mix(b) + ')';
+  }
+  function withAlpha(hex, a) {
+    let c = hex.replace('#', '');
+    if (c.length === 3) c = c.split('').map(function (x) { return x + x; }).join('');
+    return 'rgba(' + parseInt(c.slice(0, 2), 16) + ',' + parseInt(c.slice(2, 4), 16) + ',' + parseInt(c.slice(4, 6), 16) + ',' + a + ')';
+  }
+
+  function applyStyle() {
+    const s = document.documentElement.style;
+    s.setProperty('--pink', state.color);
+    s.setProperty('--pink-light', shade(state.color, 0.3));
+    s.setProperty('--track', shade(state.color, 0.88));
+    s.setProperty('--bg1', shade(state.color, 0.95));
+    s.setProperty('--bg2', shade(state.color, 0.86));
+    s.setProperty('--shadow', withAlpha(state.color, 0.16));
+    s.setProperty('--card-bg', state.bgEnabled
+      ? withAlpha(state.bgColor, Number(state.bgAlpha) / 100)
+      : '#fff');
+    s.setProperty('--font-family', FONTS[state.font] ? FONTS[state.font].value : FONTS[0].value);
+    // 字号直接驱动内部所有尺寸（文字、间距、进度条、图标、padding），保持整体比例一致
+    s.setProperty('--base-size', state.size + 'px');
+    s.setProperty('--font-weight', state.weight);
+    s.setProperty('--line-height', state.line);
+    // 标签宽度随字号等比伸缩（16px 基准时为 84px / 48px）
+    s.setProperty('--label-width', 'calc(var(--base-size) * ' + (state.suffix ? 5.25 : 3) + ')');
+  }
+  function applyLabels() {
+    const suf = state.suffix ? '已过去' : '';
+    document.getElementById('labYear').textContent = '今年' + suf;
+    document.getElementById('labMonth').textContent = '本月' + suf;
+    document.getElementById('labWeek').textContent = '本周' + suf;
+  }
+  function applyQuote() {
+    document.getElementById('quote').textContent = state.customEnabled ? state.customText : DEFAULT_QUOTE;
+  }
+  function applyGear() {
+    document.getElementById('gearBtn').style.display = state.gearVisible ? 'flex' : 'none';
+    document.getElementById('ctxHideCheck').textContent = state.gearVisible ? '' : '·';
+    document.getElementById('ctxShowCheck').textContent = state.gearVisible ? '·' : '';
+  }
+
+  /* ---------------- 进度计算 ---------------- */
+  function isoWeek(d) {
+    const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const dayNum = date.getUTCDay() || 7;
+    date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+    return Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
+  }
+  function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+  function dayOfYear(d, y) { return Math.floor((d - new Date(y, 0, 0)) / 86400000); }
+  function setRow(prefix, passed, total) {
+    const pct = Math.min(100, Math.max(0, passed / total * 100));
+    document.getElementById('fill' + prefix).style.width = pct + '%';
+    document.getElementById('pct' + prefix).textContent = pct.toFixed(1) + '%';
+    document.getElementById('cnt' + prefix).textContent = passed + '/' + total;
+  }
+  function update() {
+    const now = new Date();
+    const realYear = now.getFullYear();
+
+    // 实时时钟、周标签、英文日期 —— 始终按真实当前日期
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    document.getElementById('time').textContent = hh + ':' + mm + ':' + ss;
+
+    const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()];
+    document.getElementById('badge').textContent = '第' + isoWeek(now) + '周 · ' + wd;
+
+    const monthEn = now.toLocaleString('en-US', { month: 'long' });
+    document.getElementById('dateLine').textContent = monthEn + ' ' + now.getDate() + ', ' + now.getFullYear();
+
+    // 年份状态每次 tick 都按真实年份重新判断，跨年无需刷新
+    const rows = document.getElementById('rows');
+    const prompt = document.getElementById('prompt');
+    if (state.year < realYear) {
+      rows.style.display = 'none';
+      prompt.style.display = 'block';
+      prompt.textContent = state.year + '年已过去';
+    } else if (state.year > realYear) {
+      rows.style.display = 'none';
+      prompt.style.display = 'block';
+      prompt.textContent = '还未到所选年份：' + state.year + ' 年';
+    } else {
+      rows.style.display = '';
+      prompt.style.display = 'none';
+      const d = new Date(state.year, now.getMonth(), now.getDate());
+      const yearTotal = isLeap(state.year) ? 366 : 365;
+      setRow('Year', dayOfYear(d, state.year), yearTotal);
+      const monthTotal = new Date(state.year, now.getMonth() + 1, 0).getDate();
+      setRow('Month', Math.min(now.getDate(), monthTotal), monthTotal);
+      setRow('Week', (d.getDay() + 6) % 7 + 1, 7);
+    }
+  }
+
+  /* ---------------- 弹窗与控件 ---------------- */
+  const overlay = document.getElementById('overlay');
+  const panel = document.getElementById('panel');
+  function openPanel() { closeCtx(); overlay.classList.add('open'); panel.classList.add('open'); }
+  function closePanel() { overlay.classList.remove('open'); panel.classList.remove('open'); }
+
+  document.getElementById('gearBtn').addEventListener('click', openPanel);
+  document.getElementById('closeBtn').addEventListener('click', closePanel);
+  document.getElementById('doneBtn').addEventListener('click', closePanel);
+  overlay.addEventListener('click', closePanel);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closePanel(); closeCtx(); } });
+
+  // 年份选项 2016-2036
+  const yearSel = document.getElementById('yearSel');
+  for (let y = 2016; y <= 2036; y++) {
+    const o = document.createElement('option');
+    o.value = y; o.textContent = y + ' 年';
+    yearSel.appendChild(o);
+  }
+
+  // 字体选项
+  const fontSel = document.getElementById('fontSel');
+  FONTS.forEach(function (f, i) {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = f.label;
+    fontSel.appendChild(o);
+  });
+
+  // 色板 + 自定义颜色
+  const swatches = document.getElementById('swatches');
+  COLORS.forEach(function (c) {
+    const b = document.createElement('button');
+    b.className = 'swatch';
+    b.style.background = c;
+    b.dataset.color = c;
+    b.title = c;
+    b.addEventListener('click', function () {
+      state.color = c;
+      document.getElementById('customColor').value = c;
+      syncControls();
+      applyStyle(); update(); saveState();
+    });
+    swatches.appendChild(b);
+  });
+  const customColor = document.createElement('input');
+  customColor.type = 'color';
+  customColor.id = 'customColor';
+  customColor.className = 'color-input';
+  customColor.title = '自定义颜色';
+  swatches.appendChild(customColor);
+
+  // 背景色板 + 自定义背景色
+  const bgSwatches = document.getElementById('bgSwatches');
+  COLORS.forEach(function (c) {
+    const b = document.createElement('button');
+    b.className = 'swatch';
+    b.style.background = c;
+    b.dataset.color = c;
+    b.title = c;
+    b.addEventListener('click', function () {
+      state.bgColor = c;
+      bgCustomColor.value = c;
+      syncControls();
+      commit();
+    });
+    bgSwatches.appendChild(b);
+  });
+  const bgCustomColor = document.createElement('input');
+  bgCustomColor.type = 'color';
+  bgCustomColor.id = 'bgCustomColor';
+  bgCustomColor.className = 'color-input';
+  bgCustomColor.title = '自定义背景色';
+  bgSwatches.appendChild(bgCustomColor);
+
+  const bgEnabledChk = document.getElementById('bgEnabledChk');
+  const bgAlphaRange = document.getElementById('bgAlphaRange');
+
+  const sizeRange = document.getElementById('sizeRange');
+  const lhRange = document.getElementById('lhRange');
+  const customText = document.getElementById('customText');
+
+  function syncControls() {
+    yearSel.value = state.year;
+    fontSel.value = state.font;
+    document.getElementById('weightSel').value = state.weight;
+    sizeRange.value = state.size;
+    document.getElementById('sizeVal').textContent = state.size;
+    lhRange.value = state.line;
+    document.getElementById('lhVal').textContent = Number(state.line).toFixed(1);
+    document.getElementById('suffixChk').checked = !!state.suffix;
+    document.getElementById('customChk').checked = !!state.customEnabled;
+    customText.value = state.customText || '';
+    customColor.value = state.color;
+    Array.prototype.forEach.call(swatches.querySelectorAll('.swatch'), function (b) {
+      b.classList.toggle('active', b.dataset.color.toLowerCase() === state.color.toLowerCase());
+    });
+    bgEnabledChk.checked = !!state.bgEnabled;
+    bgCustomColor.value = state.bgColor;
+    bgAlphaRange.value = state.bgAlpha;
+    document.getElementById('bgAlphaVal').textContent = state.bgAlpha + '%';
+    Array.prototype.forEach.call(bgSwatches.querySelectorAll('.swatch'), function (b) {
+      b.classList.toggle('active', b.dataset.color.toLowerCase() === state.bgColor.toLowerCase());
+    });
+    // 未启用背景时，色板与透明度置灰
+    document.getElementById('bgColorField').style.opacity = state.bgEnabled ? '1' : '0.4';
+    document.getElementById('bgAlphaField').style.opacity = state.bgEnabled ? '1' : '0.4';
+  }
+
+  function commit() { applyStyle(); applyLabels(); applyQuote(); applyGear(); update(); fitCard(); saveState(); }
+
+  yearSel.addEventListener('change', function () { state.year = Number(yearSel.value); commit(); });
+  fontSel.addEventListener('change', function () { state.font = Number(fontSel.value); commit(); });
+  document.getElementById('weightSel').addEventListener('change', function () { state.weight = Number(this.value); commit(); });
+  sizeRange.addEventListener('input', function () { state.size = Number(this.value); document.getElementById('sizeVal').textContent = state.size; commit(); });
+  lhRange.addEventListener('input', function () { state.line = Number(this.value); document.getElementById('lhVal').textContent = Number(this.value).toFixed(1); commit(); });
+  document.getElementById('suffixChk').addEventListener('change', function () { state.suffix = this.checked; commit(); });
+  document.getElementById('customChk').addEventListener('change', function () { state.customEnabled = this.checked; commit(); });
+  customText.addEventListener('input', function () { state.customText = this.value; commit(); });
+  customColor.addEventListener('input', function () { state.color = this.value; syncControls(); commit(); });
+  bgEnabledChk.addEventListener('change', function () { state.bgEnabled = this.checked; syncControls(); commit(); });
+  bgCustomColor.addEventListener('input', function () { state.bgColor = this.value; state.bgEnabled = true; syncControls(); commit(); });
+  bgAlphaRange.addEventListener('input', function () {
+    state.bgAlpha = Number(this.value);
+    document.getElementById('bgAlphaVal').textContent = state.bgAlpha + '%';
+    commit();
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', function () {
+    state = Object.assign({}, DEFAULTS);
+    syncControls(); commit();
+  });
+
+  /* ---------------- 右键菜单 ---------------- */
+  const ctxMenu = document.getElementById('ctxMenu');
+  function closeCtx() { ctxMenu.classList.remove('open'); }
+  function openCtx(x, y) {
+    ctxMenu.classList.add('open');
+    const w = ctxMenu.offsetWidth, h = ctxMenu.offsetHeight;
+    ctxMenu.style.left = Math.max(4, Math.min(x, window.innerWidth - w - 4)) + 'px';
+    ctxMenu.style.top = Math.max(4, Math.min(y, window.innerHeight - h - 4)) + 'px';
+  }
+  document.addEventListener('contextmenu', function (e) {
+    // 仅在卡片内弹出自定义菜单；卡片外、设置面板保留浏览器原生右键。
+    // 卡片内只有“交互控件”(按钮/输入/选择)不拦截，其余文字、进度条、空白等均可稳定触发。
+    const t = e.target;
+    if (!t || !t.closest || !t.closest('.card')) return;
+    if (t.closest('.panel, button, input, select, textarea')) return;
+    e.preventDefault();
+    openCtx(e.clientX, e.clientY);
+  });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('#ctxMenu')) closeCtx();
+  });
+  document.getElementById('ctxHide').addEventListener('click', function () {
+    state.gearVisible = false; applyGear(); saveState(); closeCtx();
+  });
+  document.getElementById('ctxShow').addEventListener('click', function () {
+    state.gearVisible = true; applyGear(); saveState(); closeCtx();
+  });
+
+  /* ---------------- 嵌入适配：整体等比缩放 ---------------- */
+  // 卡片宽度为 100% 自适应容器，内部尺寸由 --base-size 直接驱动：
+  // 字号档位（12/16/22）会真实、明显且等比地改变文字、间距、进度条等所有元素。
+  // zoom 仅作为极窄容器的兜底：当一行的最小内容宽度都放不下时整体缩小，避免溢出。
+  const MIN_CONTENT = 320; // 16px 基准下一行内容的近似最小宽度
+  function fitCard() {
+    const fontScale = state.size / 16;
+    const avail = window.innerWidth - (28 * fontScale) * 2; // body 内边距随字号
+    const minNeed = MIN_CONTENT * fontScale;
+    const scale = avail < minNeed ? Math.max(0.2, avail / minNeed) : 1;
+    document.querySelector('.card').style.zoom = scale;
+  }
+  window.addEventListener('resize', fitCard);
+  if (window.ResizeObserver) {
+    new ResizeObserver(fitCard).observe(document.documentElement);
+  }
+
+  /* ---------------- 启动 ---------------- */
+  fitCard();
+  syncControls();
+  applyStyle();
+  applyLabels();
+  applyQuote();
+  applyGear();
+  update();
+  setInterval(update, 1000);
+</script>
+</body>
+</html>
